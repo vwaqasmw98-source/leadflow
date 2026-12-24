@@ -111,7 +111,7 @@ export default function LoginPage() {
           </div>
 
           <div className="relative z-10 text-sm text-gray-500">
-            © {new Date().getFullYear()} Neeoloft. All rights reserved.
+          © 2026 Neeoloft. All rights reserved.
           </div>
         </section>
 
