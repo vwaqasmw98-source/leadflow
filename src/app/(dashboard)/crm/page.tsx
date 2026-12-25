@@ -69,6 +69,9 @@ type CrmLead = {
   score: number;
   status: string;
   note?: string;
+  notes?: {
+    content: string;
+  }[];
   followUpDate?: string | null;
   activities?: LeadActivity[];
   createdAt?: string;
@@ -154,10 +157,13 @@ useEffect(() => {
       setLeadNotes(
         Object.fromEntries(
           data.leads
-            .filter((lead: CrmLead) => lead.note?.trim())
+            .filter(
+              (lead: CrmLead) =>
+                lead.notes?.[0]?.content?.trim() || lead.note?.trim()
+            )
             .map((lead: CrmLead) => [
               lead.id,
-              lead.note,
+              lead.notes?.[0]?.content ?? lead.note ?? "",
             ])
         )
       );
@@ -264,7 +270,7 @@ const [editLeadForm, setEditLeadForm] = useState({
 });
 
 
-const updateLeadStatus = (id: number, newStatus: string) => {
+const updateLeadStatus = async (id: number, newStatus: string) => {
   const currentLead = crmLeads.find(
     (lead) => lead.id === id
   );
@@ -273,40 +279,90 @@ const updateLeadStatus = (id: number, newStatus: string) => {
     return;
   }
 
-  setCrmLeads((previous) =>
-    previous.map((lead) =>
-      lead.id === id
-        ? { ...lead, status: newStatus }
-        : lead
-    )
-  );
+  try {
+    const response = await fetch("/api/crm/leads", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        ...currentLead,
+        id,
+        status: newStatus,
+      }),
+    });
 
-  addLeadActivity(
-    id,
-    "Status Changed",
-    `Status changed from ${currentLead.status} to ${newStatus}`
-  );
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Failed to update lead status.");
+    }
+
+    setCrmLeads((previous) =>
+      previous.map((lead) =>
+        lead.id === id ? data.lead : lead
+      )
+    );
+
+    if (selectedLead?.id === id) {
+      setSelectedLead(data.lead);
+    }
+
+    showToast("Lead status updated successfully!", "success");
+  } catch (error) {
+    console.error("Status update error:", error);
+
+    showToast(
+      error instanceof Error
+        ? error.message
+        : "Failed to update lead status.",
+      "error"
+    );
+  }
 };
 
 
-const addLeadActivity = (
+const addLeadActivity = async (
   leadId: number,
   type: LeadActivity["type"],
   description: string
 ) => {
-  const newActivity: LeadActivity = {
-    id: `${Date.now()}-${Math.random()}`,
-    leadId,
-    type,
-    description,
-    createdAt: new Date().toISOString(),
-  };
+  try {
+    const response = await fetch("/api/crm/activities", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        leadId,
+        type,
+        description,
+      }),
+    });
 
+    const data = await response.json();
 
-  setLeadActivities((previous) => [
-    newActivity,
-    ...previous,
-  ]);
+    if (!response.ok) {
+      throw new Error(data.error || "Failed to save activity.");
+    }
+
+    setLeadActivities((previous) => [
+      {
+        ...data.activity,
+        createdAt: new Date(data.activity.createdAt).toISOString(),
+      },
+      ...previous,
+    ]);
+  } catch (error) {
+    console.error("Activity save error:", error);
+
+    showToast(
+      error instanceof Error
+        ? error.message
+        : "Failed to save activity.",
+      "error"
+    );
+  }
 };
 
 // Select or deselect a single lead
@@ -729,7 +785,7 @@ const importLeadsFromCSV = (
 
   const reader = new FileReader();
 
-  reader.onload = (e) => {
+  reader.onload = async (e) => {
     const text = e.target?.result;
 
     if (typeof text !== "string") {
@@ -844,12 +900,55 @@ const importLeadsFromCSV = (
       return;
     }
 
-    setCrmLeads((previous) => [...uniqueLeads, ...previous]);
-
-    showToast(
-      `${uniqueLeads.length} leads imported. ${skipped} rows skipped.`,
-      "success"
-    );
+    const savedLeads: CrmLead[] = [];
+    let failed = 0;
+    
+    for (const lead of uniqueLeads) {
+      try {
+        const response = await fetch("/api/crm/leads", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            name: lead.name,
+            email: lead.email,
+            phone: lead.phone,
+            industry: lead.industry,
+            country: lead.country,
+            score: lead.score,
+            status: lead.status,
+          }),
+        });
+    
+        const data = await response.json();
+    
+        if (!response.ok) {
+          throw new Error(data.error || "Failed to import lead.");
+        }
+    
+        savedLeads.push(data.lead);
+      } catch (error) {
+        console.error(`Failed to import ${lead.email}:`, error);
+        failed++;
+      }
+    }
+    
+    if (savedLeads.length > 0) {
+      setCrmLeads((previous) => [...savedLeads, ...previous]);
+    }
+    
+    if (failed === 0) {
+      showToast(
+        `${savedLeads.length} leads imported successfully. ${skipped} rows skipped.`,
+        "success"
+      );
+    } else {
+      showToast(
+        `${savedLeads.length} imported, ${failed} failed, ${skipped} rows skipped.`,
+        failed === uniqueLeads.length ? "error" : "success"
+      );
+    }
   };
 
   reader.onerror = () => {
@@ -1937,16 +2036,52 @@ onFocus={() =>
       
     }
 
-    onBlur={() => {
+    onBlur={async () => {
       const currentNote = leadNotes[selectedLead.id] || "";
     
-      if (currentNote !== originalLeadNote) {
-        addLeadActivity(
-          selectedLead.id,
-          "Note Updated",
-          currentNote.trim()
-            ? `Saved note: ${currentNote}`
-            : "Lead note cleared"
+      if (currentNote === originalLeadNote) return;
+    
+      try {
+        const response = await fetch("/api/crm/notes", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            leadId: selectedLead.id,
+            content: currentNote.trim(),
+          }),
+        });
+    
+        const data = await response.json();
+    
+        if (!response.ok) {
+          throw new Error(data.error || "Failed to save note.");
+        }
+    
+        setOriginalLeadNote(currentNote);
+    
+        showToast("Note saved successfully!", "success");
+    
+        if (currentNote.trim()) {
+          addLeadActivity(
+            selectedLead.id,
+            "Note Updated",
+            `Saved note: ${currentNote.trim()}`
+          );
+        } else {
+          addLeadActivity(
+            selectedLead.id,
+            "Note Updated",
+            "Lead note cleared"
+          );
+        }
+      } catch (error) {
+        console.error("Note save error:", error);
+    
+        showToast(
+          error instanceof Error ? error.message : "Failed to save note.",
+          "error"
         );
       }
     }}
@@ -2132,34 +2267,64 @@ onFocus={() =>
   <input
     type="date"
     value={followUpDates[selectedLead.id] || ""}
-    onChange={(e) => {
+    onChange={async (e) => {
       const newDate = e.target.value;
       const previousDate = followUpDates[selectedLead.id] || "";
     
       if (newDate === previousDate) return;
     
-      setFollowUpDates((previous) => ({
-        ...previous,
-        [selectedLead.id]: newDate,
-      }));
+      try {
+        const response = await fetch("/api/crm/follow-ups", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            leadId: selectedLead.id,
+            date: newDate,
+          }),
+        });
     
-      if (!previousDate && newDate) {
-        addLeadActivity(
-          selectedLead.id,
-          "Follow-up Set",
-          `Follow-up date set to ${formatActivityDate(newDate)}`
-        );
-      } else if (previousDate && newDate) {
-        addLeadActivity(
-          selectedLead.id,
-          "Follow-up Set",
-          `Follow-up date changed from ${formatActivityDate(previousDate)} to ${formatActivityDate(newDate)}`
-        );
-      } else if (previousDate && !newDate) {
-        addLeadActivity(
-          selectedLead.id,
-          "Follow-up Set",
-          `Follow-up date removed. Previous date was ${formatActivityDate(previousDate)}`
+        const data = await response.json();
+    
+        if (!response.ok) {
+          throw new Error(data.error || "Failed to save follow-up date.");
+        }
+    
+        setFollowUpDates((previous) => ({
+          ...previous,
+          [selectedLead.id]: newDate,
+        }));
+    
+        if (!previousDate && newDate) {
+          addLeadActivity(
+            selectedLead.id,
+            "Follow-up Set",
+            `Follow-up date set to ${formatActivityDate(newDate)}`
+          );
+        } else if (previousDate && newDate) {
+          addLeadActivity(
+            selectedLead.id,
+            "Follow-up Set",
+            `Follow-up date changed from ${formatActivityDate(previousDate)} to ${formatActivityDate(newDate)}`
+          );
+        } else if (previousDate && !newDate) {
+          addLeadActivity(
+            selectedLead.id,
+            "Follow-up Set",
+            `Follow-up date removed. Previous date was ${formatActivityDate(previousDate)}`
+          );
+        }
+    
+        showToast("Follow-up date saved successfully!", "success");
+      } catch (error) {
+        console.error("Follow-up save error:", error);
+    
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Failed to save follow-up date.",
+          "error"
         );
       }
     }}

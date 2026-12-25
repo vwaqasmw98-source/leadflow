@@ -66,40 +66,90 @@ export default function DiscoveryResults({
   const [showSavedOnly, setShowSavedOnly] = useState(false);
   const [savedLoaded, setSavedLoaded] = useState(false);
   
-// Load complete saved leads from localStorage
-useEffect(() => {
-  try {
-    const storedLeads = localStorage.getItem(
-      "leadflow_saved_leads_data"
-    );
 
-    if (storedLeads) {
-      const parsedLeads = JSON.parse(storedLeads);
 
-      if (Array.isArray(parsedLeads)) {
-        setSavedLeads(parsedLeads);
+
+  useEffect(() => {
+    const loadSavedLeads = async () => {
+      try {
+        // Existing localStorage records
+        const storedLeads = localStorage.getItem(
+          "leadflow_saved_leads_data"
+        );
+  
+        const oldLeads: Lead[] = storedLeads
+          ? JSON.parse(storedLeads)
+          : [];
+  
+        // Load saved leads from Neon
+        const response = await fetch("/api/my-leads");
+  
+        if (!response.ok) {
+          throw new Error("Failed to load saved leads.");
+        }
+  
+        const data = await response.json();
+        let databaseLeads: Lead[] = data.leads || [];
+  
+        // Migrate old localStorage records to Neon
+        const getKey = (lead: Lead) => {
+          const website = (lead.website || "")
+            .trim()
+            .toLowerCase()
+            .replace(/^https?:\/\//, "")
+            .replace(/^www\./, "")
+            .replace(/\/+$/, "");
+  
+          return website ||
+            `${lead.name.trim().toLowerCase()}|${lead.location.trim().toLowerCase()}`;
+        };
+  
+        const existingKeys = new Set(
+          databaseLeads.map(getKey)
+        );
+  
+        for (const lead of oldLeads) {
+          if (existingKeys.has(getKey(lead))) continue;
+  
+          const saveResponse = await fetch("/api/my-leads", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ lead }),
+          });
+  
+          if (saveResponse.ok) {
+            existingKeys.add(getKey(lead));
+          } else if (saveResponse.status !== 409) {
+            throw new Error("Failed to migrate existing saved leads.");
+          }
+        }
+  
+        // Fetch final database records
+        const updatedResponse = await fetch("/api/my-leads");
+  
+        if (!updatedResponse.ok) {
+          throw new Error("Failed to refresh saved leads.");
+        }
+  
+        const updatedData = await updatedResponse.json();
+  
+        setSavedLeads(updatedData.leads || []);
+  
+        // Remove localStorage only after successful migration
+        localStorage.removeItem("leadflow_saved_leads_data");
+      } catch (error) {
+        console.error("Saved leads loading error:", error);
+        setToastMessage("Unable to load saved leads. Please refresh.");
+      } finally {
+        setSavedLoaded(true);
       }
-    }
-  } catch (error) {
-    console.error("Failed to load saved lead records:", error);
-  } finally {
-    setSavedLoaded(true);
-  }
-}, []);
-
-// Save complete lead records to localStorage
-useEffect(() => {
-  if (!savedLoaded) return;
-
-  try {
-    localStorage.setItem(
-      "leadflow_saved_leads_data",
-      JSON.stringify(savedLeads)
-    );
-  } catch (error) {
-    console.error("Failed to save lead records:", error);
-  }
-}, [savedLeads, savedLoaded]);
+    };
+  
+    loadSavedLeads();
+  }, []);
+  
 
 // Generate a stable identity for each business
 const getLeadKey = (lead: Lead) => {
@@ -124,26 +174,67 @@ const isLeadSaved = (lead: Lead) => {
 };
 
 // Save or remove a complete lead record
-const toggleSavedLead = (lead: Lead) => {
+
+const toggleSavedLead = async (lead: Lead) => {
   const key = getLeadKey(lead);
-  const alreadySaved = isLeadSaved(lead);
-
-  setSavedLeads((previous) =>
-    alreadySaved
-      ? previous.filter(
-          (savedLead) => getLeadKey(savedLead) !== key
-        )
-      : [...previous, lead]
+  const savedLead = savedLeads.find(
+    (item) => getLeadKey(item) === key
   );
 
-  setToastMessage(
-    alreadySaved
-      ? "Business removed from My Leads."
-      : "Business saved to My Leads!"
-  );
+  try {
+    if (savedLead) {
+      const response = await fetch("/api/my-leads", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ids: [savedLead.id],
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to remove lead.");
+      }
+
+      setSavedLeads((previous) =>
+        previous.filter((item) => item.id !== savedLead.id)
+      );
+
+      setToastMessage("Business removed from My Leads.");
+    } else {
+      const response = await fetch("/api/my-leads", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ lead }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to save lead.");
+      }
+
+      setSavedLeads((previous) => [...previous, data.lead]);
+
+      setToastMessage("Business saved to My Leads!");
+    }
+  } catch (error) {
+    console.error("Toggle saved lead error:", error);
+
+    setToastMessage(
+      error instanceof Error ? error.message : "Something went wrong."
+    );
+  }
 };
 
-const saveAllLeads = () => {
+
+
+const saveAllLeads = async () => {
   const existingKeys = new Set(
     savedLeads.map((lead) => getLeadKey(lead))
   );
@@ -157,24 +248,46 @@ const saveAllLeads = () => {
     return;
   }
 
-  setSavedLeads((previous) => {
-    const previousKeys = new Set(
-      previous.map((lead) => getLeadKey(lead))
+  let savedCount = 0;
+  let failedCount = 0;
+
+  for (const lead of newLeads) {
+    try {
+      const response = await fetch("/api/my-leads", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ lead }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        setSavedLeads((previous) => [...previous, data.lead]);
+        savedCount++;
+      } else if (response.status === 409) {
+        existingKeys.add(getLeadKey(lead));
+      } else {
+        failedCount++;
+      }
+    } catch (error) {
+      console.error("Save all lead error:", error);
+      failedCount++;
+    }
+  }
+
+  if (failedCount === 0) {
+    setToastMessage(
+      `${savedCount} businesses saved to My Leads!`
     );
-
-    const uniqueNewLeads = leads.filter(
-      (lead) => !previousKeys.has(getLeadKey(lead))
+  } else {
+    setToastMessage(
+      `${savedCount} saved, ${failedCount} failed. Please try again.`
     );
-
-    return [...previous, ...uniqueNewLeads];
-  });
-
-  setToastMessage(
-    `${newLeads.length} ${
-      newLeads.length === 1 ? "business" : "businesses"
-    } saved to My Leads!`
-  );
+  }
 };
+
 
 const filteredLeads = leads.filter((lead) => {
   const matchesClassification =

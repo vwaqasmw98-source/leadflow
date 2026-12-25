@@ -236,9 +236,9 @@ const importCSVFile = async (file: File) => {
       ...savedLeads.map((lead) => lead.id + 1)
     );
 
-    const newLeads: Lead[] = [];
-    let duplicates = 0;
-    let failed = 0;
+    const importedLeads: Lead[] = [];
+let duplicates = 0;
+let failed = 0;
 
     for (const row of rows.slice(1)) {
       const name = getValue(
@@ -305,27 +305,58 @@ const importCSVFile = async (file: File) => {
       };
 
       const key = getSavedLeadKey(lead);
-
       if (existingKeys.has(key)) {
         duplicates++;
         continue;
       }
-
-      existingKeys.add(key);
-      newLeads.push(lead);
+      
+      try {
+        const response = await fetch("/api/my-leads", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ lead }),
+        });
+      
+        if (response.status === 409) {
+          duplicates++;
+          existingKeys.add(key);
+          continue;
+        }
+      
+        if (!response.ok) {
+          failed++;
+          continue;
+        }
+      
+        const data = await response.json();
+      
+        if (!data.lead) {
+          failed++;
+          continue;
+        }
+      
+        importedLeads.push(data.lead);
+        existingKeys.add(key);
+      
+      } catch (error) {
+        console.error("Lead import error:", error);
+        failed++;
+      }
     }
 
-    if (newLeads.length > 0) {
+    if (importedLeads.length > 0) {
       setSavedLeads((previous) => [
         ...previous,
-        ...newLeads,
+        ...importedLeads,
       ]);
     }
-
+    
     setSelectedLeadKeys([]);
-
+    
     setImportSummary({
-      imported: newLeads.length,
+      imported: importedLeads.length,
       duplicates,
       failed,
     });
@@ -424,39 +455,32 @@ const importCSVFile = async (file: File) => {
     );
 
 
-useEffect(() => {
-  try {
-    const storedLeads = localStorage.getItem(
-      "leadflow_saved_leads_data"
-    );
 
-    if (storedLeads) {
-      const parsedLeads = JSON.parse(storedLeads);
-
-      if (Array.isArray(parsedLeads)) {
-        setSavedLeads(parsedLeads);
-      }
-    }
-  } catch (error) {
-    console.error("Failed to load saved leads:", error);
-  } finally {
-    setLeadsLoaded(true);
-  }
-}, []);
 
 // Save updated leads to localStorage
+
 useEffect(() => {
-    if (!leadsLoaded) return;
-  
+  const loadSavedLeads = async () => {
     try {
-      localStorage.setItem(
-        "leadflow_saved_leads_data",
-        JSON.stringify(savedLeads)
-      );
+      const response = await fetch("/api/my-leads");
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Failed to load saved leads.");
+      }
+
+      const data = await response.json();
+
+      setSavedLeads(data.leads || []);
     } catch (error) {
-      console.error("Failed to update saved leads:", error);
+      console.error("My Leads loading error:", error);
+    } finally {
+      setLeadsLoaded(true);
     }
-  }, [savedLeads, leadsLoaded]);
+  };
+
+  loadSavedLeads();
+}, []);
 
   const removeSavedLead = (lead: Lead) => {
     setDeleteConfirmation({
@@ -465,32 +489,56 @@ useEffect(() => {
     });
   };
   
-  const confirmDelete = () => {
+
+  const confirmDelete = async () => {
     if (!deleteConfirmation) return;
   
-    if (deleteConfirmation.type === "single") {
-      const leadKey = getSavedLeadKey(
-        deleteConfirmation.lead
-      );
+    try {
+      let leadsToDelete: Lead[] = [];
+  
+      if (deleteConfirmation.type === "single") {
+        leadsToDelete = [deleteConfirmation.lead];
+      } else {
+        leadsToDelete = savedLeads.filter((lead) =>
+          selectedLeadKeys.includes(getSavedLeadKey(lead))
+        );
+      }
+  
+      const ids = leadsToDelete.map((lead) => lead.id);
+  
+      if (ids.length === 0) {
+        setDeleteConfirmation(null);
+        return;
+      }
+  
+      const response = await fetch("/api/my-leads", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ids }),
+      });
+  
+      const data = await response.json();
+  
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to delete saved leads.");
+      }
+  
+      const deletedIds = new Set(ids);
   
       setSavedLeads((previous) =>
-        previous.filter(
-          (lead) => getSavedLeadKey(lead) !== leadKey
-        )
-      );
-    } else {
-      setSavedLeads((previous) =>
-        previous.filter(
-          (lead) =>
-            !selectedLeadKeys.includes(getSavedLeadKey(lead))
-        )
+        previous.filter((lead) => !deletedIds.has(lead.id))
       );
   
       setSelectedLeadKeys([]);
-    }
+      setDeleteConfirmation(null);
   
-    setDeleteConfirmation(null);
+    } catch (error) {
+      console.error("My Leads deletion error:", error);
+    }
   };
+  
   return (
     <main className="min-h-screen bg-[#090d18] text-white">
       {/* Delete Confirmation Modal */}
@@ -577,6 +625,7 @@ useEffect(() => {
                 View, organize and manage your saved business leads.
               </p>
             </div>
+            
 
             {/* Lead Statistics */}
 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -625,20 +674,50 @@ useEffect(() => {
     Loading saved leads...
   </div>
 ) : savedLeads.length === 0 ? (
-  <div className="flex flex-col items-center justify-center py-16 text-center">
-    <div className="mb-4 rounded-2xl bg-blue-500/10 p-4">
-      <Users size={32} className="text-blue-400" />
-    </div>
+  
+<div className="flex flex-col items-center justify-center py-16 text-center">
 
-    <h2 className="text-lg font-semibold">
-      No Saved Leads Yet
-    </h2>
+<div className="mb-4 rounded-2xl bg-blue-500/10 p-4">
+  <Users size={32} className="text-blue-400" />
+</div>
 
-    <p className="mt-2 max-w-md text-sm text-gray-400">
-      Your saved leads will appear here.
-      Visit Discovery and save businesses you want to work with.
-    </p>
-  </div>
+<h2 className="text-lg font-semibold">
+  No Saved Leads Yet
+</h2>
+
+<p className="mt-2 max-w-md text-sm text-gray-400">
+  Your saved leads will appear here.
+  Visit Discovery and save businesses you want to work with,
+  or import your existing leads using a CSV file.
+</p>
+
+{/* CSV Import */}
+<input
+  id="my-leads-csv-import"
+  type="file"
+  accept=".csv,text/csv"
+  className="hidden"
+  onChange={(e) => {
+    const file = e.target.files?.[0];
+
+    if (file) {
+      void importCSVFile(file);
+    }
+
+    e.currentTarget.value = "";
+  }}
+/>
+
+<label
+  htmlFor="my-leads-csv-import"
+  className="mt-5 flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700"
+>
+  <Upload size={16} />
+  Import CSV
+</label>
+
+</div>
+
 ) : (
   <div>
     <div className="mb-5 flex items-center justify-between">
@@ -669,87 +748,94 @@ useEffect(() => {
   }}
 />
 
-{/* Premium Rows Per Page Dropdown */}
-<div className="flex items-center gap-3">
-  <span className="whitespace-nowrap text-sm text-gray-400">
-    Show:
-  </span>
+      </div>
+    </div>
 
-  <div ref={pageSizeMenuRef} className="relative">
-    <button
-      type="button"
-      onClick={() => setShowPageSizeMenu((prev) => !prev)}
-      aria-expanded={showPageSizeMenu}
-      className={`flex min-w-[100px] items-center justify-between gap-4 rounded-xl border bg-[#111827] px-4 py-2.5 text-sm font-medium text-white transition-all ${
-        showPageSizeMenu
-          ? "border-blue-500 shadow-lg shadow-blue-500/10"
-          : "border-white/10 hover:border-white/20"
-      }`}
+<div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+
+  {/* Rows Per Page + Import + Export */}
+  <div className="flex flex-wrap items-center gap-3">
+
+    {/* Premium Rows Per Page Dropdown */}
+    <div className="flex items-center gap-3">
+      <span className="whitespace-nowrap text-sm text-gray-400">
+        Show:
+      </span>
+
+      <div ref={pageSizeMenuRef} className="relative">
+        <button
+          type="button"
+          onClick={() => setShowPageSizeMenu((prev) => !prev)}
+          aria-expanded={showPageSizeMenu}
+          className={`flex min-w-[100px] items-center justify-between gap-4 rounded-xl border bg-[#111827] px-4 py-2.5 text-sm font-medium text-white transition-all ${
+            showPageSizeMenu
+              ? "border-blue-500 shadow-lg shadow-blue-500/10"
+              : "border-white/10 hover:border-white/20"
+          }`}
+        >
+          <span>{pageSize} Leads</span>
+
+          <ChevronDown
+            size={16}
+            className={`text-gray-400 transition-transform ${
+              showPageSizeMenu ? "rotate-180" : ""
+            }`}
+          />
+        </button>
+
+        {showPageSizeMenu && (
+          <div className="absolute right-0 top-full z-50 mt-2 w-36 overflow-hidden rounded-xl border border-white/10 bg-[#111827] p-1.5 shadow-2xl shadow-black/40">
+            {[10, 20, 50, 100].map((size) => (
+              <button
+                key={size}
+                type="button"
+                onClick={() => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                  setShowPageSizeMenu(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm transition ${
+                  pageSize === size
+                    ? "bg-blue-600/15 text-blue-400"
+                    : "text-gray-300 hover:bg-white/5 hover:text-white"
+                }`}
+              >
+                <span>{size} Leads</span>
+                {pageSize === size && (
+                  <span className="text-blue-400">✓</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+
+    {/* CSV Import */}
+    <label
+      htmlFor="my-leads-csv-import"
+      className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-[#111827] px-4 py-2 text-sm font-medium text-gray-300 transition hover:bg-white/10"
     >
-      <span>{pageSize} Leads</span>
+      <Upload size={16} />
+      Import CSV
+    </label>
 
-      <ChevronDown
-        size={16}
-        className={`text-gray-400 transition-transform ${
-          showPageSizeMenu ? "rotate-180" : ""
-        }`}
-      />
+    {/* CSV Export */}
+    <button
+      onClick={exportLeadsToCSV}
+      disabled={savedLeads.length === 0}
+      className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      <Download size={16} />
+      {selectedLeadKeys.length > 0
+        ? `Export Selected (${selectedLeadKeys.length})`
+        : "Export CSV"}
     </button>
 
-    {showPageSizeMenu && (
-      <div className="absolute right-0 top-full z-50 mt-2 w-36 overflow-hidden rounded-xl border border-white/10 bg-[#111827] p-1.5 shadow-2xl shadow-black/40">
-
-        {[10, 20, 50, 100].map((size) => (
-          <button
-            key={size}
-            type="button"
-            onClick={() => {
-              setPageSize(size);
-              setCurrentPage(1);
-              setShowPageSizeMenu(false);
-            }}
-            className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm transition ${
-              pageSize === size
-                ? "bg-blue-600/15 text-blue-400"
-                : "text-gray-300 hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <span>{size} Leads</span>
-
-            {pageSize === size && (
-              <span className="text-blue-400">✓</span>
-            )}
-          </button>
-        ))}
-
-      </div>
-    )}
   </div>
-
- 
 </div>
 
-<label
-  htmlFor="my-leads-csv-import"
-  className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-[#111827] px-4 py-2 text-sm font-medium text-gray-300 transition hover:bg-white/10"
->
-  <Upload size={16} />
-  Import CSV
-</label>
-
-  <button
-    onClick={exportLeadsToCSV}
-    disabled={savedLeads.length === 0}
-    className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
-  >
-    <Download size={16} />
-    {selectedLeadKeys.length > 0
-      ? `Export Selected (${selectedLeadKeys.length})`
-      : "Export CSV"}
-  </button>
-
-</div>
-    </div>
+  
 
     {/* CSV Import Summary */}
 {importSummary && (
@@ -973,11 +1059,10 @@ useEffect(() => {
     </div>
   </div>
 )}
-  </div>
-)}
+              </div>
+            )}  {/* leadsLoaded ternary band */}
 
-
-          </div>
+          </div> {/* w-full space-y-8 wrapper band */}
         </section>
       </div>
     </main>

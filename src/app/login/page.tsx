@@ -166,11 +166,16 @@ export default function LoginPage() {
               </div>
 
               <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <label htmlFor="password" className="text-sm font-medium text-gray-300">
-                    Password
-                  </label>
-                </div>
+              <div className="mb-2 flex items-center justify-between">
+  <label htmlFor="password" className="text-sm font-medium text-gray-300">
+    Password
+  </label>
+
+
+</div>
+
+
+
 
                 <div className="relative">
                   <input
@@ -195,6 +200,21 @@ export default function LoginPage() {
                 </div>
               </div>
 
+              <div className="flex items-center justify-between">
+  <Link
+    href="/recover-account"
+    className="text-sm font-medium text-blue-400 transition hover:text-blue-300"
+  >
+    Recover existing account
+  </Link>
+
+  <Link
+    href="/forgot-password"
+    className="text-sm font-medium text-blue-400 transition hover:text-blue-300"
+  >
+    Forgot password?
+  </Link>
+</div>
               {error && (
                 <div
                   role="alert"
@@ -222,6 +242,27 @@ export default function LoginPage() {
                 )}
               </button>
             </form>
+
+            <div className="mt-5">
+  <button
+    type="button"
+    onClick={async () => {
+      await authClient.signIn.social({
+        provider: "google",
+        callbackURL: "/",
+      });
+    }}
+    className="flex h-12 w-full items-center justify-center gap-3 rounded-lg border border-white/10 bg-[#111827] text-sm font-semibold text-white transition hover:bg-white/[0.06]"
+  >
+    <svg viewBox="0 0 48 48" className="h-5 w-5">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/>
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.74 7.18l7.27 5.64c4.25-3.92 7.51-9.7 7.51-17.29Z"/>
+      <path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.75-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.88.93 7.55 2.56 10.78l7.97-6.19Z"/>
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.81l-7.27-5.64c-2.02 1.35-4.6 2.15-8.64 2.15-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/>
+    </svg>
+    Continue with Google
+  </button>
+</div>
 
             <div className="my-7 flex items-center gap-4">
               <div className="h-px flex-1 bg-white/[0.08]" />

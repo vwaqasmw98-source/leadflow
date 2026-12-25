@@ -75,3 +75,66 @@ export async function POST(request: Request) {
     );
   }
 }
+
+
+export async function DELETE(request: Request) {
+  try {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session) {
+      return NextResponse.json(
+        { error: "Unauthorized. Please log in first." },
+        { status: 401 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const activityId = searchParams.get("id");
+
+    if (!activityId) {
+      return NextResponse.json(
+        { error: "Activity ID is required." },
+        { status: 400 }
+      );
+    }
+
+    const activity = await prisma.leadActivity.findFirst({
+      where: {
+        id: activityId,
+        lead: {
+          userId: session.user.id,
+        },
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!activity) {
+      return NextResponse.json(
+        { error: "Activity not found." },
+        { status: 404 }
+      );
+    }
+
+    await prisma.leadActivity.delete({
+      where: {
+        id: activityId,
+      },
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: "Activity deleted successfully.",
+    });
+  } catch (error) {
+    console.error("CRM activity DELETE error:", error);
+
+    return NextResponse.json(
+      { error: "Failed to delete CRM activity." },
+      { status: 500 }
+    );
+  }
+}

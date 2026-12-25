@@ -1,7 +1,11 @@
 
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { emailOTP } from "better-auth/plugins";
+import { Resend } from "resend";
 import { prisma } from "@/lib/prisma";
+
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
@@ -10,5 +14,76 @@ export const auth = betterAuth({
 
   emailAndPassword: {
     enabled: true,
+    requireEmailVerification: true,
   },
+  
+  emailVerification: {
+    sendOnSignUp: true,
+  },
+
+  socialProviders: {
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID!,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+      requireEmailVerification: true,
+      disableSignUp: false,
+      disableImplicitSignUp: false,
+    },
+  },
+
+  account: {
+    accountLinking: {
+      enabled: true,
+      trustedProviders: ["google"],
+    },
+  },
+
+  plugins: [
+    emailOTP({
+      otpLength: 6,
+      expiresIn: 600,
+      allowedAttempts: 3,
+      overrideDefaultEmailVerification: true,
+      disableSignUp: true,
+    
+      async sendVerificationOTP({ email, otp, type }) {
+        const subject =
+          type === "forget-password"
+            ? "Reset your LeadFlow password"
+            : type === "sign-in"
+              ? "Your LeadFlow sign-in code"
+              : "Verify your LeadFlow email";
+
+        const heading =
+          type === "forget-password"
+            ? "Password Reset"
+            : type === "sign-in"
+              ? "Sign In Verification"
+              : "Verify Your Email";
+
+        const { error } = await resend.emails.send({
+          from: "LeadFlow <noreply@send.neeoloft.com>",
+          to: email,
+          subject,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 520px; margin: auto; padding: 30px; color: #111827;">
+              <h2>${heading}</h2>
+              <p>Your LeadFlow verification code is:</p>
+              <div style="font-size: 32px; font-weight: bold; letter-spacing: 8px; padding: 20px 0; color: #2563EB;">
+                ${otp}
+              </div>
+              <p>This code expires in 10 minutes.</p>
+              <p>If you did not request this code, you can safely ignore this email.</p>
+              <p style="margin-top: 30px; color: #6B7280;">LeadFlow by Neeoloft</p>
+            </div>
+          `,
+        });
+
+        if (error) {
+          console.error("Resend email error:", error);
+          throw new Error("Failed to send verification email.");
+        }
+      },
+    }),
+  ],
 });

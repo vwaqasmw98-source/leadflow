@@ -21,6 +21,7 @@ model User {
   leads         Lead[]
   leadNotes     LeadNote[]
   leadFollowUps  LeadFollowUp[]
+  savedLeads    SavedLead[]
 
   @@unique([email])
   @@map("user")
@@ -149,4 +150,19 @@ model LeadFollowUp {
   @@unique([leadId, userId])
   @@index([userId])
   @@map("lead_follow_up")
+}
+
+model SavedLead {
+  id        Int      @id @default(autoincrement())
+  data      Json
+  uniqueKey String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, uniqueKey])
+  @@index([userId])
+  @@map("saved_lead")
 }
