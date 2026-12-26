@@ -2398,7 +2398,7 @@ export default function CRMPage() {
           <section className="min-w-0 flex-1">
             <Header onMenuClick={() => setMenuOpen(true)} />
 
-            <div className="mx-auto w-full max-w-[1600px] space-y-6 p-5 md:p-8 xl:px-10">
+            <div className="mx-auto w-full  space-y-6 p-5 md:p-8 xl:px-10">
               {/* ---------- Page heading ---------- */}
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
