@@ -339,9 +339,7 @@ export default function CRMPage() {
   const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
   const [rowsDropdownOpen, setRowsDropdownOpen] = useState(false);
   const [openLeadStatusId, setOpenLeadStatusId] = useState<number | null>(null);
-  const [statusDropdownDirection, setStatusDropdownDirection] = useState<
-    "up" | "down"
-  >("down");
+  const [statusMenuPos, setStatusMenuPos] = useState({ top: 0, left: 0 });
 
   /* ---------- data state ---------- */
   const [crmLeads, setCrmLeads] = useState<CrmLead[]>([]);
@@ -454,6 +452,18 @@ export default function CRMPage() {
       document.removeEventListener("mousedown", handleOutsideClick);
     };
   }, []);
+
+  /* ---------- close status menu on scroll / resize ---------- */
+  useEffect(() => {
+    if (openLeadStatusId === null) return;
+    const close = () => setOpenLeadStatusId(null);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [openLeadStatusId]);
 
   /* ---------- load leads from Neon database ---------- */
   useEffect(() => {
@@ -1510,7 +1520,7 @@ export default function CRMPage() {
         </div>
       )}
 
-      <main className="min-h-screen bg-[#090d18] text-white">
+      <main className="min-h-screen w-full overflow-x-clip bg-[#090d18] text-white">
         {/* ====================== Delete confirmation ====================== */}
         {deleteConfirmation && (
           <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
@@ -2395,7 +2405,7 @@ export default function CRMPage() {
         <div className="flex min-h-screen">
           <Sidebar isOpen={menuOpen} onClose={() => setMenuOpen(false)} />
 
-          <section className="min-w-0 flex-1">
+          <section className="min-w-0 flex-1 overflow-x-clip">
             <Header onMenuClick={() => setMenuOpen(true)} />
 
             <div className="mx-auto w-full  space-y-6 p-5 md:p-8 xl:px-10">
@@ -2691,7 +2701,7 @@ export default function CRMPage() {
               {/* ---------- Main grid: table + side rail ---------- */}
               <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_370px]">
                 {/* ============ Leads table ============ */}
-                <div className="rounded-2xl border border-white/10 bg-[#111827]">
+                <div className="min-w-0 rounded-2xl border border-white/10 bg-[#111827]">
                   {/* Table header */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-5">
                     <div>
@@ -2701,8 +2711,8 @@ export default function CRMPage() {
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#090d18] px-3">
+                    <div className="flex w-full items-center gap-2 sm:w-auto">
+                      <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/10 bg-[#090d18] px-3">
                         <Search size={16} className="text-gray-500" />
                         <input
                           value={search}
@@ -2711,7 +2721,7 @@ export default function CRMPage() {
                             setSelectedLeadIds([]);
                           }}
                           placeholder="Search leads..."
-                          className="w-40 bg-transparent py-2.5 text-sm outline-none placeholder:text-gray-500 sm:w-56"
+                          className="w-full min-w-0 bg-transparent py-2.5 text-sm outline-none placeholder:text-gray-500 sm:w-56"
                         />
                       </div>
 
@@ -2723,7 +2733,7 @@ export default function CRMPage() {
                           setSearch("");
                           setSelectedLeadIds([]);
                         }}
-                        className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2.5 text-sm text-gray-300 hover:bg-white/5"
+                        className="flex shrink-0 items-center gap-2 rounded-lg border border-white/10 px-3 py-2.5 text-sm text-gray-300 hover:bg-white/5"
                       >
                         <RotateCcw size={15} />
                         Reset
@@ -2733,7 +2743,7 @@ export default function CRMPage() {
 
                   {/* Filters */}
                   <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex w-full gap-1.5 overflow-x-auto pb-1 sm:w-auto sm:flex-wrap sm:pb-0">
                       {statuses.map((status) => (
                         <button
                           key={status}
@@ -2741,7 +2751,7 @@ export default function CRMPage() {
                             setActiveStatus(status);
                             setSelectedLeadIds([]);
                           }}
-                          className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                          className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                             activeStatus === status
                               ? "bg-blue-600 text-white"
                               : "bg-white/5 text-gray-400 hover:bg-white/10"
@@ -2761,15 +2771,16 @@ export default function CRMPage() {
                       ))}
                     </div>
 
-                    <div className="ml-auto flex flex-wrap items-center gap-2">
-                      <Filter size={14} className="text-gray-500" />
+                    <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:flex sm:w-auto sm:items-center">
+                      <Filter size={14} className="hidden text-gray-500 sm:block" />
 
                       <FilterDropdown
                         value={activeIndustry}
                         options={industryOptions}
                         open={industryDropdownOpen}
                         setOpen={setIndustryDropdownOpen}
-                        align="right"
+                        align="left"
+                        minWidth="w-full sm:w-auto sm:min-w-[160px]"
                         onSelect={(value) => {
                           setActiveIndustry(value);
                           setSelectedLeadIds([]);
@@ -2782,6 +2793,7 @@ export default function CRMPage() {
                         open={countryDropdownOpen}
                         setOpen={setCountryDropdownOpen}
                         align="right"
+                        minWidth="w-full sm:w-auto sm:min-w-[160px]"
                         onSelect={(value) => {
                           setActiveCountry(value);
                           setSelectedLeadIds([]);
@@ -2826,8 +2838,8 @@ export default function CRMPage() {
                   )}
 
                   {/* Table */}
-                  <div className="overflow-visible">
-                    <table className="w-full text-left">
+                  <div className="relative w-full overflow-x-auto">
+                    <table className="w-full min-w-[820px] whitespace-nowrap text-left">
                       <thead className="bg-[#090d18] text-[11px] uppercase tracking-wider text-gray-500">
                         <tr>
                           <th className="w-12 px-5 py-3.5">
@@ -2840,13 +2852,13 @@ export default function CRMPage() {
                             />
                           </th>
                           <th className="px-3 py-3.5 font-medium">Business</th>
-                          <th className="hidden px-3 py-3.5 font-medium lg:table-cell">
+                          <th className="px-3 py-3.5 font-medium">
                             Phone
                           </th>
-                          <th className="hidden px-3 py-3.5 font-medium md:table-cell">
+                          <th className="px-3 py-3.5 font-medium">
                             Industry
                           </th>
-                          <th className="hidden px-3 py-3.5 font-medium 2xl:table-cell">
+                          <th className="px-3 py-3.5 font-medium">
                             Country
                           </th>
                           <th className="px-3 py-3.5 font-medium">Score</th>
@@ -2912,7 +2924,7 @@ export default function CRMPage() {
                                 </div>
                               </td>
 
-                              <td className="hidden px-3 py-3.5 text-sm lg:table-cell">
+                              <td className="px-3 py-3.5 text-sm">
                                 {lead.phone ? (
                                   <a
                                     href={`https://wa.me/${lead.phone.replace(
@@ -2932,11 +2944,11 @@ export default function CRMPage() {
                                 )}
                               </td>
 
-                              <td className="hidden px-3 py-3.5 text-sm text-gray-300 md:table-cell">
+                              <td className="px-3 py-3.5 text-sm text-gray-300">
                                 {lead.industry}
                               </td>
 
-                              <td className="hidden px-3 py-3.5 text-sm text-gray-400 2xl:table-cell">
+                              <td className="px-3 py-3.5 text-sm text-gray-400">
                                 {lead.country}
                               </td>
 
@@ -2966,18 +2978,16 @@ export default function CRMPage() {
                                         return;
                                       }
 
-                                      const rect =
-                                        e.currentTarget.getBoundingClientRect();
-                                      const spaceBelow =
-                                        window.innerHeight - rect.bottom;
-                                      const spaceAbove = rect.top;
+                                      const rect = e.currentTarget.getBoundingClientRect();
+                                      const menuHeight = 200;
+                                      const openUp =
+                                        window.innerHeight - rect.bottom < menuHeight &&
+                                        rect.top > menuHeight;
 
-                                      setStatusDropdownDirection(
-                                        spaceBelow < 190 &&
-                                          spaceAbove > spaceBelow
-                                          ? "up"
-                                          : "down"
-                                      );
+                                      setStatusMenuPos({
+                                        top: openUp ? rect.top - menuHeight - 4 : rect.bottom + 8,
+                                        left: Math.max(8, Math.min(rect.left, window.innerWidth - 168)),
+                                      });
 
                                       setOpenLeadStatusId(lead.id);
                                     }}
@@ -3006,11 +3016,8 @@ export default function CRMPage() {
 
                                   {openLeadStatusId === lead.id && (
                                     <div
-                                      className={`absolute left-0 z-[60] w-40 overflow-hidden rounded-xl border border-white/10 bg-[#111827] p-1 shadow-2xl ${
-                                        statusDropdownDirection === "up"
-                                          ? "bottom-full mb-2"
-                                          : "top-full mt-2"
-                                      }`}
+                                      style={{ top: statusMenuPos.top, left: statusMenuPos.left }}
+                                      className="fixed z-[60] w-40 overflow-hidden rounded-xl border border-white/10 bg-[#111827] p-1 shadow-2xl"
                                     >
                                       {statuses
                                         .filter(
@@ -3106,7 +3113,7 @@ export default function CRMPage() {
                           setOpen={setRowsDropdownOpen}
                           direction="up"
                           align="right"
-                          minWidth="min-w-[80px]"
+                          minWidth="min-w-[50px]"
                           onSelect={(value) => {
                             setLeadsPerPage(Number(value));
                             setCurrentPage(1);
