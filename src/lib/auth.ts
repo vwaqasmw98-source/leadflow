@@ -8,6 +8,8 @@ import { prisma } from "@/lib/prisma";
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 export const auth = betterAuth({
+
+ 
   trustedOrigins: [
     "http://localhost:3000",
     "https://leadflow-brown-iota.vercel.app",
@@ -15,6 +17,36 @@ export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
+
+  user: {
+    deleteUser: {
+      enabled: true,
+      sendDeleteAccountVerification: async ({ user, url }) => {
+        const { error } = await resend.emails.send({
+          from: "LeadFlow <noreply@send.neeoloft.com>",
+          to: user.email,
+          subject: "Confirm Your LeadFlow Account Deletion",
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 520px; margin: auto; padding: 30px; color: #111827;">
+              <h2>Confirm Account Deletion</h2>
+              <p>We received a request to delete your LeadFlow account.</p>
+              <p>Click the button below to confirm your request:</p>
+              <a href="${url}" style="display: inline-block; padding: 12px 24px; background: #DC2626; color: #ffffff; text-decoration: none; border-radius: 8px;">
+                Confirm Account Deletion
+              </a>
+              <p>If you did not request this, you can safely ignore this email.</p>
+              <p style="margin-top: 30px; color: #6B7280;">LeadFlow by Neeoloft</p>
+            </div>
+          `,
+        });
+
+        if (error) {
+          console.error("Resend account deletion email error:", error);
+          throw new Error("Failed to send account deletion verification email.");
+        }
+      },
+    },
+  },
   
 
   emailAndPassword: {

@@ -27,8 +27,8 @@ const menuItems = [
   { name: "Market Research", icon: BarChart3, href: "/market-research" },
   { name: "My Leads", icon: Users, href: "/my-leads" },
   { name: "CRM", icon: Users, href: "/crm" },
-  { name: "Outreach", icon: Mail, href: null },
-  { name: "Settings", icon: Settings, href: null },
+  { name: "Outreach", icon: Mail, href: "/outreach" },
+  { name: "Settings", icon: Settings, href: "/settings" },
 ];
 
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {

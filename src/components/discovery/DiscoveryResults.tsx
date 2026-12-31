@@ -14,6 +14,7 @@ export type Lead = {
   email: string;
   industry: string;
   location: string;
+  country?: string;
   score: number;
 
   scoreBreakdown?: {

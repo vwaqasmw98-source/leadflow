@@ -143,6 +143,30 @@ export async function PATCH(
         { status: 400 }
       );
     }
+    
+    if (
+      typeof body.followUpDate === "string" &&
+      body.followUpDate !== ""
+    ) {
+      const dateParts = body.followUpDate.split("-").map(Number);
+    
+      const isValidDate =
+        /^\d{4}-\d{2}-\d{2}$/.test(body.followUpDate) &&
+        dateParts.length === 3 &&
+        dateParts[0] > 0 &&
+        dateParts[1] >= 1 &&
+        dateParts[1] <= 12 &&
+        dateParts[2] >= 1 &&
+        dateParts[2] <=
+          new Date(dateParts[0], dateParts[1], 0).getDate();
+    
+      if (!isValidDate) {
+        return NextResponse.json(
+          { error: "Invalid follow-up date. Use YYYY-MM-DD format." },
+          { status: 400 }
+        );
+      }
+    }
 
     const normalizedEmail =
       body.email !== undefined
@@ -192,7 +216,10 @@ export async function PATCH(
 
     const updatedLead = await prisma.$transaction(async (tx) => {
       await tx.lead.update({
-        where: { id: leadId },
+        where: {
+          id: leadId,
+          userId: session.user.id,
+        },
         data: {
           name: body.name?.trim(),
           email: normalizedEmail,

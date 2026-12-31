@@ -34,7 +34,24 @@ export async function PATCH(
       );
     }
 
-    const body = await request.json();
+    let body;
+
+try {
+  body = await request.json();
+} catch {
+  return NextResponse.json(
+    { error: "Invalid request body. Valid JSON is required." },
+    { status: 400 }
+  );
+}
+
+
+if (!body || typeof body !== "object" || Array.isArray(body)) {
+  return NextResponse.json(
+    { error: "Invalid request body." },
+    { status: 400 }
+  );
+}
 
     const existingLead = await prisma.lead.findFirst({
       where: {
@@ -49,6 +66,13 @@ export async function PATCH(
         { status: 404 }
       );
     }
+    const validStatuses = [
+      "New",
+      "Contacted",
+      "Interested",
+      "Converted",
+      "Rejected",
+    ];
 
     const allowedFields = [
       "name",
@@ -67,7 +91,17 @@ export async function PATCH(
     for (const field of allowedFields) {
       if (Object.prototype.hasOwnProperty.call(body, field)) {
         const value = body[field];
-
+    
+        if (
+          field === "status" &&
+          (typeof value !== "string" || !validStatuses.includes(value))
+        ) {
+          return NextResponse.json(
+            { error: "Invalid CRM lead status." },
+            { status: 400 }
+          );
+        }
+    
         if (
           field === "score" &&
           (typeof value !== "number" ||
@@ -80,7 +114,7 @@ export async function PATCH(
             { status: 400 }
           );
         }
-
+    
         if (
           field === "followUpDate" &&
           value !== null &&
@@ -91,7 +125,7 @@ export async function PATCH(
             { status: 400 }
           );
         }
-
+    
         if (
           field !== "score" &&
           field !== "followUpDate" &&
@@ -102,16 +136,35 @@ export async function PATCH(
             { status: 400 }
           );
         }
-
+    
         data[field] =
           typeof value === "string" &&
           ["name", "email", "phone", "industry", "country"].includes(field)
             ? value.trim()
             : value;
-
+    
         if (field === "email" && typeof value === "string") {
           data.email = value.trim().toLowerCase();
         }
+      }
+    }
+
+    if (typeof data.email === "string") {
+      const duplicateEmail = await prisma.lead.findFirst({
+        where: {
+          userId: session.user.id,
+          email: data.email,
+          NOT: {
+            id: leadId,
+          },
+        },
+      });
+    
+      if (duplicateEmail) {
+        return NextResponse.json(
+          { error: "A lead with this email already exists." },
+          { status: 409 }
+        );
       }
     }
 
@@ -123,7 +176,10 @@ export async function PATCH(
     }
 
     const lead = await prisma.lead.update({
-      where: { id: leadId },
+      where: {
+        id: leadId,
+        userId: session.user.id,
+      },
       data,
     });
 

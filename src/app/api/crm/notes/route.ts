@@ -20,6 +20,13 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const { leadId, content } = body;
 
+    if (typeof content === "string" && !content.trim()) {
+      return NextResponse.json(
+        { error: "Note cannot be empty." },
+        { status: 400 }
+      );
+    }
+
     if (
       !Number.isInteger(leadId) ||
       leadId <= 0 ||

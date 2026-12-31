@@ -246,6 +246,7 @@ for (let i = 0; i < leadsToAnalyze.length; i += batchSize) {
 
 const analyzedLeads = discoveredLeads.map((lead: Lead) => ({
   ...lead,
+  country: data.country,
   ...(technologyResults.get(lead.id) || {}),
 }));
 

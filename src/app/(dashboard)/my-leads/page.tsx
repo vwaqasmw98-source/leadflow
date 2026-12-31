@@ -17,13 +17,28 @@ import Sidebar from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
 import type { Lead } from "@/components/discovery/DiscoveryResults";
 
+type SavedLead = Lead & {
+  inCrm?: boolean;
+  crmLeadId?: number | null;
+  crmStatus?: string | null;
+};
+
 export default function MyLeadsPage() {
   const [menuOpen, setMenuOpen] = useState(false);
 
 
-  const [savedLeads, setSavedLeads] = useState<Lead[]>([]);
+  const [savedLeads, setSavedLeads] = useState<SavedLead[]>([]);
 const [leadsLoaded, setLeadsLoaded] = useState(false);
 const [selectedLeadKeys, setSelectedLeadKeys] = useState<string[]>([]);
+
+const [isAddingSelectedToCRM, setIsAddingSelectedToCRM] =
+  useState(false);
+
+const [crmTransferSummary, setCrmTransferSummary] = useState<{
+  added: number;
+  skipped: number;
+  failed: number;
+} | null>(null);
 const [showPageSizeMenu, setShowPageSizeMenu] = useState(false);
 const pageSizeMenuRef = useRef<HTMLDivElement>(null);
 
@@ -236,7 +251,7 @@ const importCSVFile = async (file: File) => {
       ...savedLeads.map((lead) => lead.id + 1)
     );
 
-    const importedLeads: Lead[] = [];
+    const importedLeads: SavedLead[] = [];
 let duplicates = 0;
 let failed = 0;
 
@@ -487,6 +502,122 @@ useEffect(() => {
       type: "single",
       lead,
     });
+  };
+
+  const handleAddToCRM = async (lead: SavedLead) => {
+    try {
+      const response = await fetch("/api/crm/leads", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          savedLeadId: lead.id,
+        }),
+      });
+  
+      const data = await response.json();
+  
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to add lead to CRM.");
+      }
+  
+      setSavedLeads((previous) =>
+        previous.map((item) =>
+          item.id === lead.id
+            ? {
+                ...item,
+                inCrm: true,
+                crmLeadId: data.lead.id,
+                crmStatus: data.lead.status,
+              }
+            : item
+        )
+      );
+    } catch (error) {
+      console.error("Add to CRM error:", error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Failed to add lead to CRM."
+      );
+    }
+  };
+
+  const handleBulkAddToCRM = async () => {
+    const selectedLeads = savedLeads.filter((lead) =>
+      selectedLeadKeys.includes(getSavedLeadKey(lead))
+    );
+  
+    if (selectedLeads.length === 0) return;
+  
+    setIsAddingSelectedToCRM(true);
+    setCrmTransferSummary(null);
+  
+    let added = 0;
+    let skipped = 0;
+    let failed = 0;
+  
+    try {
+      for (const lead of selectedLeads) {
+        if (lead.inCrm) {
+          skipped++;
+          continue;
+        }
+  
+        try {
+          const response = await fetch("/api/crm/leads", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              savedLeadId: lead.id,
+            }),
+          });
+  
+          const data = await response.json();
+  
+          if (response.status === 409) {
+            skipped++;
+            continue;
+          }
+  
+          if (!response.ok || !data.lead) {
+            failed++;
+            continue;
+          }
+  
+          added++;
+  
+          setSavedLeads((previous) =>
+            previous.map((item) =>
+              item.id === lead.id
+                ? {
+                    ...item,
+                    inCrm: true,
+                    crmLeadId: data.lead.id,
+                    crmStatus: data.lead.status,
+                  }
+                : item
+            )
+          );
+        } catch (error) {
+          console.error("Bulk CRM transfer error:", error);
+          failed++;
+        }
+      }
+  
+      setCrmTransferSummary({
+        added,
+        skipped,
+        failed,
+      });
+  
+      setSelectedLeadKeys([]);
+    } finally {
+      setIsAddingSelectedToCRM(false);
+    }
   };
   
 
@@ -919,25 +1050,56 @@ useEffect(() => {
     Select All
   </label>
 
-<div className="flex items-center gap-2">
-
-  <span className="text-xs text-gray-400">
-    {selectedLeadKeys.length} selected
-  </span>
+  <div className="flex flex-wrap items-center gap-2">
+  <span>{selectedLeadKeys.length} selected</span>
 
   <button
-    onClick={deleteSelectedLeads}
-    disabled={selectedLeadKeys.length === 0}
-    className="flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-400 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+    onClick={handleBulkAddToCRM}
+    disabled={
+      selectedLeadKeys.length === 0 || isAddingSelectedToCRM
+    }
+    className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
   >
-    <Trash2 size={14} />
-    Delete Selected
+    {isAddingSelectedToCRM ? "Adding to CRM..." : "Add Selected to CRM"}
   </button>
 
+  <button
+  onClick={deleteSelectedLeads}
+  disabled={selectedLeadKeys.length === 0 || isAddingSelectedToCRM}
+  className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+    selectedLeadKeys.length > 0 && !isAddingSelectedToCRM
+      ? "bg-red-600 text-white hover:bg-red-500"
+      : "cursor-not-allowed bg-white/5 text-gray-500"
+  }`}
+>
+  Delete Selected
+</button>
 </div>
 
 </div>
 
+
+{crmTransferSummary && (
+  <div className="mb-4 rounded-xl border border-white/10 bg-[#111827] px-4 py-3">
+    <p className="text-sm font-medium text-white">
+      CRM Transfer Complete
+    </p>
+
+    <div className="mt-2 flex flex-wrap gap-4 text-sm">
+      <span className="text-green-400">
+        Added: {crmTransferSummary.added}
+      </span>
+
+      <span className="text-yellow-400">
+        Skipped: {crmTransferSummary.skipped}
+      </span>
+
+      <span className="text-red-400">
+        Failed: {crmTransferSummary.failed}
+      </span>
+    </div>
+  </div>
+)}
 {filteredLeads.length === 0 ? (
   <div className="rounded-xl border border-white/10 bg-[#090d18] p-8 text-center">
     <h3 className="font-semibold text-white">
@@ -977,6 +1139,19 @@ useEffect(() => {
   <div className="text-sm font-semibold text-blue-400">
     Score: {lead.score}/100
   </div>
+
+  {lead.inCrm ? (
+  <span className="rounded-lg border border-green-500/20 bg-green-500/10 px-3 py-2 text-xs font-medium text-green-400">
+    Already in CRM
+  </span>
+) : (
+  <button
+    onClick={() => handleAddToCRM(lead)}
+    className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-700"
+  >
+    Add to CRM
+  </button>
+)}
 
   <button
     onClick={() => removeSavedLead(lead)}

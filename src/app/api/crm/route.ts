@@ -122,10 +122,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const leadScore =
-      typeof score === "number" && Number.isInteger(score)
-        ? Math.min(100, Math.max(0, score))
-        : 50;
+    if (
+      score !== undefined &&
+      (!Number.isInteger(score) || score < 0 || score > 100)
+    ) {
+      return NextResponse.json(
+        { error: "Score must be an integer between 0 and 100." },
+        { status: 400 }
+      );
+    }
+    
+    const leadScore = score ?? 50;
 
     const validStatuses = [
       "New",
@@ -135,10 +142,14 @@ export async function POST(request: Request) {
       "Rejected",
     ];
 
-    const leadStatus =
-      typeof status === "string" && validStatuses.includes(status)
-        ? status
-        : "New";
+    if (status !== undefined && !validStatuses.includes(status)) {
+      return NextResponse.json(
+        { error: "Invalid lead status." },
+        { status: 400 }
+      );
+    }
+    
+    const leadStatus = status ?? "New";
 
     const lead = await prisma.lead.create({
       data: {

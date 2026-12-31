@@ -25,16 +25,19 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const { leadId, type, description } = body;
-
     if (
       !Number.isInteger(leadId) ||
       leadId <= 0 ||
       !allowedTypes.includes(type) ||
       typeof description !== "string" ||
-      !description.trim()
+      !description.trim() ||
+      description.trim().length > 1000
     ) {
       return NextResponse.json(
-        { error: "Invalid activity data." },
+        {
+          error:
+            "Invalid activity data. Description must be between 1 and 1000 characters.",
+        },
         { status: 400 }
       );
     }

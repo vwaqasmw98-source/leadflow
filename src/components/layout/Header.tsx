@@ -7,9 +7,15 @@ import { authClient } from "@/lib/auth-client";
 
 type HeaderProps = {
   onMenuClick: () => void;
+  title?: string;
+  subtitle?: string;
 };
 
-export default function Header({ onMenuClick }: HeaderProps) {
+export default function Header({
+  onMenuClick,
+  title = "Dashboard",
+  subtitle = "Welcome back! Here's your overview.",
+}: HeaderProps) {
   const router = useRouter();
 
   const handleLogout = async () => {
@@ -34,10 +40,10 @@ export default function Header({ onMenuClick }: HeaderProps) {
 
         <div>
           <h2 className="text-lg font-semibold text-white">
-            Dashboard
+            {title}
           </h2>
           <p className="text-xs text-gray-500">
-            Welcome back! Here's your overview.
+            {subtitle}
           </p>
         </div>
       </div>
